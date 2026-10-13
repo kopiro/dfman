@@ -4,12 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/gofrs/flock"
 	"github.com/spf13/cobra"
 	"io"
 	"os"
 	"os/signal"
-	"path/filepath"
 )
 
 type exitCode struct{ code int }
@@ -45,11 +43,8 @@ func Execute(args []string, version string, in io.Reader, out, errOut io.Writer)
 	repo := &cobra.Command{Use: "repo"}
 	root.AddCommand(repo)
 	add := &cobra.Command{Use: "add <source> [target]", Args: cobra.RangeArgs(1, 2), RunE: func(cmd *cobra.Command, args []string) error {
-		lock := flock.New(configFile + ".lock")
-		if e := os.MkdirAll(filepath.Dir(configFile), 0700); e != nil {
-			return e
-		}
-		if e := lock.Lock(); e != nil {
+		lock, e := lockConfig(cmd.Context(), configFile)
+		if e != nil {
 			return e
 		}
 		defer lock.Close()
@@ -91,9 +86,9 @@ func Execute(args []string, version string, in io.Reader, out, errOut io.Writer)
 		return SaveConfig(configFile, c)
 	}}
 	repo.AddCommand(add)
-	repo.AddCommand(&cobra.Command{Use: "remove <source>", Args: cobra.ExactArgs(1), RunE: func(_ *cobra.Command, args []string) error {
-		lock := flock.New(configFile + ".lock")
-		if e := lock.Lock(); e != nil {
+	repo.AddCommand(&cobra.Command{Use: "remove <source>", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+		lock, e := lockConfig(cmd.Context(), configFile)
+		if e != nil {
 			return e
 		}
 		defer lock.Close()
@@ -157,6 +152,32 @@ func Execute(args []string, version string, in io.Reader, out, errOut io.Writer)
 		c.Flags().StringVar(&selected, "repo", "", "Limit to a configured source")
 		c.Flags().StringVar(&key, "ssh-key", "", "SSH private key")
 		c.Flags().BoolVar(&reset, "reset", false, "Replace local state from origin after saving recovery data")
+		for _, action := range []string{"pause", "resume"} {
+			action := action
+			c.AddCommand(&cobra.Command{Use: action, Short: action + " automatic synchronization", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+				lock, e := lockConfig(cmd.Context(), configFile)
+				if e != nil {
+					return e
+				}
+				defer lock.Close()
+				c, e := load()
+				if os.IsNotExist(e) {
+					c = DefaultConfig()
+				} else if e != nil {
+					return e
+				}
+				c.Agent.Enabled = action == "resume"
+				if e = SaveConfig(configFile, c); e != nil {
+					return e
+				}
+				if c.Agent.Enabled {
+					fmt.Fprintln(out, "Automatic sync is enabled.")
+				} else {
+					fmt.Fprintln(out, "Automatic sync is paused.")
+				}
+				return nil
+			}})
+		}
 		return c
 	}
 	root.AddCommand(syncCmd())
@@ -231,6 +252,11 @@ func Execute(args []string, version string, in io.Reader, out, errOut io.Writer)
 		action := action
 		packageCmd.AddCommand(&cobra.Command{Use: action, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 			if action == "run" {
+				lock, err := lockConfig(cmd.Context(), configFile)
+				if err != nil {
+					return err
+				}
+				defer lock.Close()
 				c, err := load()
 				if err != nil {
 					return agentConfigError(cmd.Context(), state, err, out)

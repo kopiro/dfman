@@ -70,6 +70,8 @@ dfman repo add <source> [target]
 dfman repo remove <source>
 dfman repo sync [--repo <source>] [--reset] [--ssh-key <path>]
 dfman sync [--repo <source>] [--reset] [--ssh-key <path>]
+dfman sync pause
+dfman sync resume
 dfman link [--repo <source>] [--dry-run] [--force] [--verbose]
 dfman list [--repo <source>]
 dfman create <absolute-path> --repo <source>
@@ -133,10 +135,15 @@ dfman Start Menu identity and uses native toasts. No notification utility is req
 
 Agent logs and status are in `~/.local/state/dfman` (or `$XDG_STATE_HOME/dfman`).
 `dfman status` shows configuration, scheduler details, and run results.
-Set `enabled = false` under `[agent]` to disable automatic syncing, linking,
-and notifications. This takes effect on the next scheduled run; an already
-running sync finishes normally. Set it back to `true` to resume. The scheduler
-remains registered while disabled, so no reinstall is required.
+Run `dfman sync pause` before editing managed files. The command sets
+`[agent] enabled = false` in `~/.config/dfman.conf` and waits for any active
+automatic run using that configuration to finish. Automatic sync, linking,
+and notifications remain disabled until you run `dfman sync resume`.
+Manual `dfman sync` and `dfman link` remain available while paused.
+Both commands preserve the other configuration settings and support `--config`.
+Automatic sync defaults to enabled when `[agent] enabled` is absent.
+Resume enables the next scheduled run without starting a run immediately.
+The scheduler remains registered, so no reinstall is required.
 Agents run only in signed-in desktop sessions.
 
 To remove the entire package: use Windows Installed Apps, `sudo apt remove dfman`,
