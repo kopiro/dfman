@@ -77,7 +77,7 @@ func (f fixture) push(t *testing.T, name, data string) {
 	g(t, f.other, "push")
 }
 func (f fixture) sync(reset bool) Result {
-	return Sync(context.Background(), f.folders(), reset, "")[0]
+	return Sync(context.Background(), f.folders(), reset)[0]
 }
 func TestSyncNormalDivergenceAndDedup(t *testing.T) {
 	f := setup(t)
@@ -88,7 +88,7 @@ func TestSyncNormalDivergenceAndDedup(t *testing.T) {
 	put(t, filepath.Join(f.local, "dotfiles", ".local"), "local")
 	f.push(t, "dotfiles/.remote", "remote")
 	folders := append(f.folders(), Folder{f.local, f.target})
-	rs := Sync(context.Background(), folders, false, "")
+	rs := Sync(context.Background(), folders, false)
 	if len(rs) != 1 || rs[0].Code() != 0 || !rs[0].Pulled || !rs[0].Pushed {
 		t.Fatalf("diverged: %+v", rs)
 	}
@@ -218,7 +218,7 @@ func TestOperationAndOverlap(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if Sync(ctx, f.folders(), true, "")[0].Code() == 0 {
+	if Sync(ctx, f.folders(), true)[0].Code() == 0 {
 		t.Fatal("canceled operation succeeded")
 	}
 	if g(t, f.local, "rev-parse", "HEAD") != head {
@@ -230,7 +230,7 @@ func TestInvalidConfigurationPreflight(t *testing.T) {
 	put(t, filepath.Join(f.local, "dotfiles", ".test"), "changed")
 	head := g(t, f.local, "rev-parse", "HEAD")
 	folders := append(f.folders(), Folder{filepath.Join(f.dir, "missing"), f.target})
-	rs := Sync(context.Background(), folders, false, "")
+	rs := Sync(context.Background(), folders, false)
 	if resultCode(rs) == 0 || g(t, f.local, "rev-parse", "HEAD") != head {
 		t.Fatal("mutated valid repo despite invalid source")
 	}

@@ -117,7 +117,7 @@ func Execute(args []string, version string, in io.Reader, out, errOut io.Writer)
 		return SaveConfig(configFile, c)
 	}})
 	syncCmd := func() *cobra.Command {
-		var selected, key string
+		var selected string
 		var reset bool
 		c := &cobra.Command{Use: "sync", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 			c, e := load()
@@ -128,16 +128,7 @@ func Execute(args []string, version string, in io.Reader, out, errOut io.Writer)
 			if e != nil {
 				return e
 			}
-			if key != "" {
-				key, e = expand(key)
-				if e != nil {
-					return e
-				}
-				if _, e = os.Stat(key); e != nil {
-					return e
-				}
-			}
-			results := Sync(cmd.Context(), folders, reset, key)
+			results := Sync(cmd.Context(), folders, reset)
 			for _, r := range results {
 				fmt.Fprintf(out, "%s: %s\n%s\n", r.Repo, r.Kind, r.Detail)
 			}
@@ -150,7 +141,6 @@ func Execute(args []string, version string, in io.Reader, out, errOut io.Writer)
 			return nil
 		}}
 		c.Flags().StringVar(&selected, "repo", "", "Limit to a configured source")
-		c.Flags().StringVar(&key, "ssh-key", "", "SSH private key")
 		c.Flags().BoolVar(&reset, "reset", false, "Replace local state from origin after saving recovery data")
 		for _, action := range []string{"pause", "resume"} {
 			action := action

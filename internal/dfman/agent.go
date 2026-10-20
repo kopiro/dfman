@@ -52,7 +52,7 @@ func runAgent(ctx context.Context, c Config, state string, out io.Writer, notify
 	} else {
 		fmt.Fprintln(w, "No folders configured; agent is idle.")
 	}
-	results := Sync(ctx, folders, c.Agent.SyncMode == "reset", "")
+	results := Sync(ctx, folders, c.Agent.SyncMode == "reset")
 	code := resultCode(results)
 	if e = recordResults(state, results); e != nil {
 		return e

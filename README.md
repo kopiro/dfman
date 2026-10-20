@@ -68,8 +68,8 @@ Other config changes apply on the next run.
 ```text
 dfman repo add <source> [target]
 dfman repo remove <source>
-dfman repo sync [--repo <source>] [--reset] [--ssh-key <path>]
-dfman sync [--repo <source>] [--reset] [--ssh-key <path>]
+dfman repo sync [--repo <source>] [--reset]
+dfman sync [--repo <source>] [--reset]
 dfman sync pause
 dfman sync resume
 dfman link [--repo <source>] [--dry-run] [--force] [--verbose]
@@ -115,6 +115,21 @@ Ignored files remain in place; ignored paths that block checkout cause a safe fa
 `dfman status` reports results, notification failures, and saved local differences.
 `status --ack` dismisses notices, preserving recovery data. OS locks release when a
 process exits. Exit codes: `0` success, `1` error, `2` Git conflict, `75` already running.
+
+### SSH keys per repository
+
+dfman runs your normal `git`, so a repository can choose its own SSH key with
+Git's `core.sshCommand`. Set it in the repository itself; it is stored in the
+machine-local `.git/config` and is not synchronized:
+
+```sh
+git -C ~/.prefs config core.sshCommand 'ssh -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes'
+```
+
+Manual `dfman sync` and the desktop agent both use it. `IdentitiesOnly=yes` and
+`IdentityAgent=none` keep an SSH agent or `~/.ssh/config` identity from being
+offered instead, and `BatchMode=yes` fails rather than prompting. An exported
+`GIT_SSH_COMMAND` overrides `core.sshCommand`, so leave it unset for dfman.
 
 ### Desktop agent
 

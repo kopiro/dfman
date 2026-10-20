@@ -83,16 +83,12 @@ func runCommand(ctx context.Context, dir string, env []string, name string, args
 	}
 	return strings.TrimSpace(string(b)), nil
 }
-func git(ctx context.Context, repo string, key string, args ...string) (string, error) {
+func git(ctx context.Context, repo string, args ...string) (string, error) {
 	env := []string{"GIT_TERMINAL_PROMPT=0", "GIT_EDITOR=true", "GIT_MERGE_AUTOEDIT=no"}
-	if key != "" {
-		env = append(env, "GIT_SSH_COMMAND=ssh -i "+shellQuote(key)+" -o IdentitiesOnly=yes")
-	}
 	return runCommand(ctx, repo, env, "git", args...)
 }
-func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }
 func gitRoot(ctx context.Context, source string) (string, error) {
-	p, e := git(ctx, source, "", "rev-parse", "--show-toplevel")
+	p, e := git(ctx, source, "rev-parse", "--show-toplevel")
 	if e != nil {
 		return "", e
 	}
@@ -100,7 +96,7 @@ func gitRoot(ctx context.Context, source string) (string, error) {
 	return filepath.EvalSymlinks(p)
 }
 func ancestor(ctx context.Context, repo, a, b string) (bool, error) {
-	_, e := git(ctx, repo, "", "merge-base", "--is-ancestor", a, b)
+	_, e := git(ctx, repo, "merge-base", "--is-ancestor", a, b)
 	if e == nil {
 		return true, nil
 	}
@@ -110,7 +106,7 @@ func ancestor(ctx context.Context, repo, a, b string) (bool, error) {
 	}
 	return false, e
 }
-func Sync(ctx context.Context, folders []Folder, reset bool, key string) []Result {
+func Sync(ctx context.Context, folders []Folder, reset bool) []Result {
 	roots := []string{}
 	seen := map[string]bool{}
 	var results []Result
@@ -142,7 +138,7 @@ func Sync(ctx context.Context, folders []Folder, reset bool, key string) []Resul
 		go func() {
 			defer wg.Done()
 			for root := range jobs {
-				out <- syncRepo(ctx, root, reset, key)
+				out <- syncRepo(ctx, root, reset)
 			}
 		}()
 	}
@@ -163,10 +159,10 @@ func Sync(ctx context.Context, folders []Folder, reset bool, key string) []Resul
 	}
 	return results
 }
-func syncRepo(ctx context.Context, root string, reset bool, key string) (r Result) {
+func syncRepo(ctx context.Context, root string, reset bool) (r Result) {
 	r = Result{Repo: root, Kind: "error", At: time.Now()}
 	fail := func(e error) Result { r.Detail = e.Error(); return r }
-	gitDir, e := git(ctx, root, "", "rev-parse", "--absolute-git-dir")
+	gitDir, e := git(ctx, root, "rev-parse", "--absolute-git-dir")
 	if e != nil {
 		return fail(e)
 	}
@@ -189,7 +185,7 @@ func syncRepo(ctx context.Context, root string, reset bool, key string) (r Resul
 			return r
 		}
 	}
-	paths, e := git(ctx, root, "", "diff", "--name-only", "--diff-filter=U")
+	paths, e := git(ctx, root, "diff", "--name-only", "--diff-filter=U")
 	if e != nil {
 		return fail(e)
 	}
@@ -201,13 +197,13 @@ func syncRepo(ctx context.Context, root string, reset bool, key string) (r Resul
 	if info, e := os.Stat(filepath.Join(root, ".gitmodules")); e == nil && info.Size() > 0 {
 		return fail(fmt.Errorf("repositories with submodules require manual synchronization"))
 	}
-	head, e := git(ctx, root, "", "rev-parse", "--verify", "HEAD")
+	head, e := git(ctx, root, "rev-parse", "--verify", "HEAD")
 	if e != nil {
 		return fail(e)
 	}
 	branch := ""
 	if reset {
-		refs, e := git(ctx, root, key, "ls-remote", "--symref", "origin", "HEAD")
+		refs, e := git(ctx, root, "ls-remote", "--symref", "origin", "HEAD")
 		if e != nil {
 			return fail(e)
 		}
@@ -222,30 +218,30 @@ func syncRepo(ctx context.Context, root string, reset bool, key string) (r Resul
 			return fail(fmt.Errorf("origin has no advertised default branch"))
 		}
 	} else {
-		branch, e = git(ctx, root, "", "symbolic-ref", "--quiet", "--short", "HEAD")
+		branch, e = git(ctx, root, "symbolic-ref", "--quiet", "--short", "HEAD")
 		if e != nil {
 			return fail(fmt.Errorf("select a local branch before syncing: %w", e))
 		}
 	}
-	if _, e = git(ctx, root, key, "fetch", "origin", "+refs/heads/"+branch+":refs/remotes/origin/"+branch); e != nil {
+	if _, e = git(ctx, root, "fetch", "origin", "+refs/heads/"+branch+":refs/remotes/origin/"+branch); e != nil {
 		return fail(e)
 	}
-	remote, e := git(ctx, root, "", "rev-parse", "refs/remotes/origin/"+branch)
+	remote, e := git(ctx, root, "rev-parse", "refs/remotes/origin/"+branch)
 	if e != nil {
 		return fail(e)
 	}
 	if reset {
-		changes, e := git(ctx, root, "", "status", "--porcelain", "--untracked-files=all")
+		changes, e := git(ctx, root, "status", "--porcelain", "--untracked-files=all")
 		if e != nil {
 			return fail(e)
 		}
-		current, _ := git(ctx, root, "", "symbolic-ref", "--quiet", "--short", "HEAD")
+		current, _ := git(ctx, root, "symbolic-ref", "--quiet", "--short", "HEAD")
 		if head == remote && changes == "" && current == branch {
 			r.Kind = "ok"
 			r.Detail = "Already matches origin/" + branch
 			return r
 		}
-		oldBranch, _ := git(ctx, root, "", "rev-parse", "--verify", "refs/heads/"+branch)
+		oldBranch, _ := git(ctx, root, "rev-parse", "--verify", "refs/heads/"+branch)
 		a, e := ancestor(ctx, root, head, remote)
 		if e != nil {
 			return fail(e)
@@ -281,7 +277,7 @@ func syncRepo(ctx context.Context, root string, reset bool, key string) (r Resul
 			}
 		}
 		for _, args := range [][]string{{"reset", "--hard"}, {"clean", "-fd"}, {"checkout", "--no-overwrite-ignore", "-B", branch, "origin/" + branch}} {
-			if _, e = git(ctx, root, "", args...); e != nil {
+			if _, e = git(ctx, root, args...); e != nil {
 				return fail(fmt.Errorf("reset failed; restore from %s (%s): %w", snapshot, ref, e))
 			}
 		}
@@ -291,20 +287,20 @@ func syncRepo(ctx context.Context, root string, reset bool, key string) (r Resul
 		r.Detail = "Reset to origin/" + branch + ". Recovery: " + snapshot
 		return r
 	}
-	if _, e = git(ctx, root, "", "add", "-A"); e != nil {
+	if _, e = git(ctx, root, "add", "-A"); e != nil {
 		return fail(e)
 	}
-	changes, e := git(ctx, root, "", "diff", "--cached", "--name-only")
+	changes, e := git(ctx, root, "diff", "--cached", "--name-only")
 	if e != nil {
 		return fail(e)
 	}
 	if changes != "" {
 		host, _ := os.Hostname()
-		if _, e = git(ctx, root, "", "commit", "-m", "sync by "+host+" at "+time.Now().Format("2006-01-02 15:04:05")); e != nil {
+		if _, e = git(ctx, root, "commit", "-m", "sync by "+host+" at "+time.Now().Format("2006-01-02 15:04:05")); e != nil {
 			return fail(e)
 		}
 	}
-	head, e = git(ctx, root, "", "rev-parse", "HEAD")
+	head, e = git(ctx, root, "rev-parse", "HEAD")
 	if e != nil {
 		return fail(e)
 	}
@@ -313,7 +309,7 @@ func syncRepo(ctx context.Context, root string, reset bool, key string) (r Resul
 		return fail(e)
 	}
 	if !has {
-		detail, e := git(ctx, root, "", "merge-tree", "--write-tree", "--name-only", head, remote)
+		detail, e := git(ctx, root, "merge-tree", "--write-tree", "--name-only", head, remote)
 		if e != nil {
 			var ex *exec.ExitError
 			if errors.As(e, &ex) && ex.ExitCode() == 1 {
@@ -323,9 +319,9 @@ func syncRepo(ctx context.Context, root string, reset bool, key string) (r Resul
 			}
 			return fail(fmt.Errorf("cannot prepare merge (Git 2.38+ required): %w", e))
 		}
-		if _, e = git(ctx, root, "", "merge", "--no-edit", "--no-stat", "--no-autostash", remote); e != nil {
+		if _, e = git(ctx, root, "merge", "--no-edit", "--no-stat", "--no-autostash", remote); e != nil {
 			if _, check := os.Stat(filepath.Join(gitDir, "MERGE_HEAD")); check == nil {
-				_, abort := git(ctx, root, "", "merge", "--abort")
+				_, abort := git(ctx, root, "merge", "--abort")
 				if abort != nil {
 					r.Kind = "conflict"
 					r.Detail = "Merge failed and could not be aborted: " + abort.Error()
@@ -340,7 +336,7 @@ func syncRepo(ctx context.Context, root string, reset bool, key string) (r Resul
 			return fail(e)
 		}
 	}
-	head, e = git(ctx, root, "", "rev-parse", "HEAD")
+	head, e = git(ctx, root, "rev-parse", "HEAD")
 	if e != nil {
 		return fail(e)
 	}
@@ -348,7 +344,7 @@ func syncRepo(ctx context.Context, root string, reset bool, key string) (r Resul
 	if e != nil {
 		return fail(e)
 	}
-	if _, e = git(ctx, root, key, "push", "origin", "HEAD:refs/heads/"+branch); e != nil {
+	if _, e = git(ctx, root, "push", "origin", "HEAD:refs/heads/"+branch); e != nil {
 		return fail(fmt.Errorf("push failed; local commits are preserved: %w", e))
 	}
 	r.Pushed = head != remote
@@ -445,11 +441,11 @@ func snapshotRepo(ctx context.Context, root, gitDir, head, branch string) (strin
 		}
 	}
 	ref := "refs/dfman/recovery/" + filepath.Base(dir)
-	if _, e = git(ctx, root, "", "update-ref", ref+"/head", head); e != nil {
+	if _, e = git(ctx, root, "update-ref", ref+"/head", head); e != nil {
 		return dir, ref, e
 	}
 	if branch != "" {
-		if _, e = git(ctx, root, "", "update-ref", ref+"/branch", branch); e != nil {
+		if _, e = git(ctx, root, "update-ref", ref+"/branch", branch); e != nil {
 			return dir, ref, e
 		}
 	}

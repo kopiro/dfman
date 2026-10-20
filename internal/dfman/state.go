@@ -33,7 +33,7 @@ func recordResults(state string, results []Result) error {
 			return e
 		}
 		// Import durable notices left by an interrupted reset, too.
-		if dir, e := git(context.Background(), r.Repo, "", "rev-parse", "--absolute-git-dir"); e == nil {
+		if dir, e := git(context.Background(), r.Repo, "rev-parse", "--absolute-git-dir"); e == nil {
 			paths, _ := filepath.Glob(filepath.Join(filepath.FromSlash(dir), "dfman-recovery", "*", "notice.json"))
 			for _, p := range paths {
 				b, e := os.ReadFile(p)

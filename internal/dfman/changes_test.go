@@ -46,7 +46,7 @@ func TestTransferredFileLists(t *testing.T) {
 	g(t, f.other, "add", ".")
 	g(t, f.other, "commit", "-m", "prepare")
 	g(t, f.other, "push")
-	results := Sync(context.Background(), f.folders(), false, "")
+	results := Sync(context.Background(), f.folders(), false)
 	if resultCode(results) != 0 {
 		t.Fatal(results)
 	}
