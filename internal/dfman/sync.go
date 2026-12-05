@@ -81,10 +81,15 @@ func runCommand(ctx context.Context, dir string, env []string, name string, args
 	if e != nil {
 		return string(b), fmt.Errorf("%s: %w: %s", name, e, strings.TrimSpace(string(b)))
 	}
+	if len(b) > 0 && b[len(b)-1] == 0 {
+		return string(b), nil
+	}
 	return strings.TrimSpace(string(b)), nil
 }
 func git(ctx context.Context, repo string, args ...string) (string, error) {
 	env := []string{"GIT_TERMINAL_PROMPT=0", "GIT_EDITOR=true", "GIT_MERGE_AUTOEDIT=no"}
+	// Parent operations must never recursively reset, checkout, or push children.
+	args = append([]string{"-c", "submodule.recurse=false"}, args...)
 	return runCommand(ctx, repo, env, "git", args...)
 }
 func gitRoot(ctx context.Context, source string) (string, error) {
@@ -125,6 +130,37 @@ func Sync(ctx context.Context, folders []Folder, reset bool) []Result {
 			roots = append(roots, root)
 		}
 	}
+	// A folder inside a registered submodule is linked as configured, but only
+	// the selected superproject may synchronize it. Never start a child push job.
+	var parents []string
+	for _, root := range roots {
+		parent, err := git(ctx, root, "rev-parse", "--show-superproject-working-tree")
+		if err == nil && parent == "" {
+			parents = append(parents, root)
+			continue
+		}
+		for err == nil && parent != "" {
+			parent, err = filepath.EvalSymlinks(filepath.FromSlash(parent))
+			if err != nil {
+				break
+			}
+			key := parent
+			if os.PathSeparator == '\\' {
+				key = strings.ToLower(key)
+			}
+			if seen[key] {
+				break
+			}
+			parent, err = git(ctx, parent, "rev-parse", "--show-superproject-working-tree")
+			if err == nil && parent == "" {
+				err = fmt.Errorf("select the parent repository to synchronize this submodule")
+			}
+		}
+		if err != nil {
+			results = append(results, Result{Repo: root, Kind: "error", Detail: err.Error(), At: time.Now()})
+		}
+	}
+	roots = parents
 	// Configuration must be usable in full before any repository is changed.
 	if len(results) > 0 {
 		return results
@@ -194,12 +230,19 @@ func syncRepo(ctx context.Context, root string, reset bool) (r Result) {
 		r.Detail = "Resolve existing conflicts:\n" + paths
 		return r
 	}
-	if info, e := os.Stat(filepath.Join(root, ".gitmodules")); e == nil && info.Size() > 0 {
-		return fail(fmt.Errorf("repositories with submodules require manual synchronization"))
-	}
 	head, e := git(ctx, root, "rev-parse", "--verify", "HEAD")
 	if e != nil {
 		return fail(e)
+	}
+	initialHead := head
+	var kept []string
+	finish := func(detail string) Result {
+		r.Kind = "ok"
+		r.Detail = detail
+		if len(kept) > 0 {
+			r.Detail += "\nKept local submodule checkouts: " + strings.Join(kept, ", ")
+		}
+		return r
 	}
 	branch := ""
 	if reset {
@@ -223,7 +266,7 @@ func syncRepo(ctx context.Context, root string, reset bool) (r Result) {
 			return fail(fmt.Errorf("select a local branch before syncing: %w", e))
 		}
 	}
-	if _, e = git(ctx, root, "fetch", "origin", "+refs/heads/"+branch+":refs/remotes/origin/"+branch); e != nil {
+	if _, e = git(ctx, root, "fetch", "--no-recurse-submodules", "origin", "+refs/heads/"+branch+":refs/remotes/origin/"+branch); e != nil {
 		return fail(e)
 	}
 	remote, e := git(ctx, root, "rev-parse", "refs/remotes/origin/"+branch)
@@ -231,22 +274,28 @@ func syncRepo(ctx context.Context, root string, reset bool) (r Result) {
 		return fail(e)
 	}
 	if reset {
-		changes, e := git(ctx, root, "status", "--porcelain", "--untracked-files=all")
+		changes, e := git(ctx, root, "status", "--porcelain", "--ignore-submodules=all", "--untracked-files=all")
 		if e != nil {
 			return fail(e)
 		}
 		current, _ := git(ctx, root, "symbolic-ref", "--quiet", "--short", "HEAD")
-		if head == remote && changes == "" && current == branch {
-			r.Kind = "ok"
-			r.Detail = "Already matches origin/" + branch
-			return r
+		// --ignore-submodules=all hides explicitly staged pin changes too.
+		staged, e := git(ctx, root, "diff", "--cached", "--ignore-submodules=none", "--name-only")
+		if e != nil {
+			return fail(e)
+		}
+		if head == remote && changes == "" && staged == "" && current == branch {
+			if e = updateModules(ctx, root, initialHead, &kept); e != nil {
+				return fail(e)
+			}
+			return finish("Already matches origin/" + branch)
 		}
 		oldBranch, _ := git(ctx, root, "rev-parse", "--verify", "refs/heads/"+branch)
 		a, e := ancestor(ctx, root, head, remote)
 		if e != nil {
 			return fail(e)
 		}
-		r.LocalSaved = changes != "" || !a
+		r.LocalSaved = changes != "" || staged != "" || !a
 		if oldBranch != "" {
 			a, e = ancestor(ctx, root, oldBranch, remote)
 			if e != nil {
@@ -281,16 +330,17 @@ func syncRepo(ctx context.Context, root string, reset bool) (r Result) {
 				return fail(fmt.Errorf("reset failed; restore from %s (%s): %w", snapshot, ref, e))
 			}
 		}
-		r.Kind = "ok"
+		if e = updateModules(ctx, root, initialHead, &kept); e != nil {
+			return fail(e)
+		}
 		r.Pulled = pulled
 		r.PulledFiles = pulledFiles
-		r.Detail = "Reset to origin/" + branch + ". Recovery: " + snapshot
-		return r
+		return finish("Reset to origin/" + branch + ". Recovery: " + snapshot)
 	}
-	if _, e = git(ctx, root, "add", "-A"); e != nil {
+	if e = stageParent(ctx, root); e != nil {
 		return fail(e)
 	}
-	changes, e := git(ctx, root, "diff", "--cached", "--name-only")
+	changes, e := git(ctx, root, "diff", "--cached", "--ignore-submodules=none", "--name-only")
 	if e != nil {
 		return fail(e)
 	}
@@ -344,14 +394,15 @@ func syncRepo(ctx context.Context, root string, reset bool) (r Result) {
 	if e != nil {
 		return fail(e)
 	}
-	if _, e = git(ctx, root, "push", "origin", "HEAD:refs/heads/"+branch); e != nil {
+	if e = updateModules(ctx, root, initialHead, &kept); e != nil {
+		return fail(e)
+	}
+	if _, e = git(ctx, root, "push", "--recurse-submodules=check", "origin", "HEAD:refs/heads/"+branch); e != nil {
 		return fail(fmt.Errorf("push failed; local commits are preserved: %w", e))
 	}
 	r.Pushed = head != remote
 	r.PushedFiles = pushedFiles
-	r.Kind = "ok"
-	r.Detail = "Synchronized with origin/" + branch
-	return r
+	return finish("Synchronized with origin/" + branch)
 }
 func snapshotRepo(ctx context.Context, root, gitDir, head, branch string) (string, string, error) {
 	dir, e := os.MkdirTemp(filepath.Join(gitDir), "dfman-snapshot-")

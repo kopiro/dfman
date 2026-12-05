@@ -8,7 +8,7 @@ import (
 )
 
 func changedFiles(ctx context.Context, repo, before, after string) ([]FileChange, error) {
-	raw, err := git(ctx, repo, "diff", "--no-ext-diff", "--no-textconv", "--name-status", "-z", "--find-renames", before, after, "--")
+	raw, err := git(ctx, repo, "diff", "--no-ext-diff", "--no-textconv", "--name-status", "-z", "--find-renames", "--ignore-submodules=none", before, after, "--")
 	if err != nil {
 		return nil, err
 	}

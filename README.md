@@ -99,9 +99,22 @@ file or directory into the selected source, then asks whether to remove the orig
 Normal sync fetches the current branch, commits local changes, checks for conflicts,
 merges remote changes, then pushes. Conflicts leave local work committed and do not
 leave a new unresolved merge. Failed pushes retain local commits for the next run.
-Multiple folders within one Git repository are synchronized once. Existing merges,
-rebases, or conflicts must be resolved manually; repositories with submodules are
-refused. Git commands have a two-minute timeout and non-interactive prompts.
+Multiple folders within one Git repository are synchronized once. Resolve existing
+merges, rebases, or conflicts before syncing. Git commands have a two-minute
+timeout and use non-interactive prompts.
+
+Both modes initialize and update registered Git submodules recursively. The parent
+repository's committed gitlink selects the exact revision on every host. To share
+a skill update, push the commit to its own repository, then stage the new
+submodule pointer in the parent and sync the parent. DFMan checks outgoing pins
+with Git before pushing the parent. It never pushes child repositories.
+
+You can work inside a submodule between syncs. DFMan excludes its checkout from
+automatic staging. If a new pin arrives while the checkout has local edits,
+untracked files or a different local commit, the sync reports the retained path
+and continues with the other modules. Once the checkout is clean and back at its
+previously installed revision, the next sync applies the pending pin. Removed
+modules with files left on disk are also excluded from automatic staging.
 
 `sync --reset` explicitly makes a replica match origin's advertised default branch.
 Before changing local files or branch tips, it archives the working tree (including
