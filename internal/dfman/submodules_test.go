@@ -36,8 +36,9 @@ func TestRegisteredSubmodules(t *testing.T) {
 			work := filepath.Join(parent.local, path)
 			g(t, parent.local, "config", "submodule.recurse", "true")
 			r := goodSync(t, parent, reset)
-			if !r.Pulled || get(t, filepath.Join(work, "nested", "dotfiles", ".test")) != "base\n" {
-				t.Fatal(r)
+			text := get(t, filepath.Join(work, "nested", "dotfiles", ".test"))
+			if !r.Pulled || strings.ReplaceAll(text, "\r\n", "\n") != "base\n" {
+				t.Fatalf("nested working copy %q after sync: %+v", text, r)
 			}
 			initial := g(t, work, "rev-parse", "HEAD")
 			child.push(t, "v2", "new")
