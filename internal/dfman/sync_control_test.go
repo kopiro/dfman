@@ -34,7 +34,7 @@ func TestSyncControlsPreserveConfiguration(t *testing.T) {
 	c.Notification = false
 	c.Agent.Interval = "23m"
 	c.Agent.SyncMode = "reset"
-	c.Folders = []Folder{{"~/unavailable-source", "~/unavailable-target"}}
+	c.Folders = []Folder{{Source: "~/unavailable-source", Target: "~/unavailable-target"}}
 	if err := SaveConfig(p, c); err != nil {
 		t.Fatal(err)
 	}

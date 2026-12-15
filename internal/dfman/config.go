@@ -15,8 +15,13 @@ import (
 
 type Folder struct {
 	Source string `toml:"source"`
-	Target string `toml:"target"`
+	Target string `toml:"target,omitempty"`
+	Link   *bool  `toml:"link,omitempty"`
 }
+
+// Omitted link keeps the default behavior for dotfile folders.
+func (f Folder) linksEnabled() bool { return f.Link == nil || *f.Link }
+
 type AgentConfig struct {
 	Enabled  bool   `toml:"enabled"`
 	Interval string `toml:"interval"`
@@ -99,13 +104,24 @@ func LoadConfig(path string) (Config, error) {
 	if c.Agent.SyncMode != "normal" && c.Agent.SyncMode != "reset" {
 		return c, fmt.Errorf("agent.sync_mode must be normal or reset")
 	}
+	sources := make([]string, len(c.Folders))
 	for i := range c.Folders {
 		f := &c.Folders[i]
-		if f.Target == "" {
+		source, err := expand(f.Source)
+		if err != nil {
+			return c, fmt.Errorf("folders[%d].source: %w", i, err)
+		}
+		for j, other := range sources[:i] {
+			if c.Folders[j].linksEnabled() != f.linksEnabled() && samePath(source, other) {
+				return c, fmt.Errorf("conflicting link settings for %s", source)
+			}
+		}
+		sources[i] = source
+		if f.Target == "" && f.linksEnabled() {
 			f.Target = "~"
 		}
-		if _, e = expand(f.Source); e != nil {
-			return c, fmt.Errorf("folders[%d].source: %w", i, e)
+		if f.Target == "" {
+			continue
 		}
 		if _, e = expand(f.Target); e != nil {
 			return c, fmt.Errorf("folders[%d].target: %w", i, e)
@@ -125,7 +141,6 @@ func (c Config) Selected(repo string) ([]Folder, error) {
 	}
 	for _, f := range c.Folders {
 		f.Source, _ = expand(f.Source)
-		f.Target, _ = expand(f.Target)
 		info, e := os.Stat(f.Source)
 		if e != nil {
 			return nil, fmt.Errorf("source %s: %w", f.Source, e)
@@ -133,12 +148,15 @@ func (c Config) Selected(repo string) ([]Folder, error) {
 		if !info.IsDir() {
 			return nil, fmt.Errorf("source is not a directory: %s", f.Source)
 		}
-		if info, e = os.Stat(f.Target); e == nil {
-			if !info.IsDir() {
-				return nil, fmt.Errorf("target is not a directory: %s", f.Target)
+		if f.linksEnabled() {
+			f.Target, _ = expand(f.Target)
+			if info, e = os.Stat(f.Target); e == nil {
+				if !info.IsDir() {
+					return nil, fmt.Errorf("target is not a directory: %s", f.Target)
+				}
+			} else if !os.IsNotExist(e) {
+				return nil, fmt.Errorf("target %s: %w", f.Target, e)
 			}
-		} else if !os.IsNotExist(e) {
-			return nil, fmt.Errorf("target %s: %w", f.Target, e)
 		}
 		if wanted == "" || samePath(wanted, f.Source) {
 			out = append(out, f)

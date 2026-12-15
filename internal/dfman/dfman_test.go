@@ -69,7 +69,9 @@ func setup(t *testing.T) fixture {
 	g(t, f.other, "config", "core.autocrlf", "false")
 	return f
 }
-func (f fixture) folders() []Folder { return []Folder{{filepath.Join(f.local, "dotfiles"), f.target}} }
+func (f fixture) folders() []Folder {
+	return []Folder{{Source: filepath.Join(f.local, "dotfiles"), Target: f.target}}
+}
 func (f fixture) push(t *testing.T, name, data string) {
 	put(t, filepath.Join(f.other, name), data)
 	g(t, f.other, "add", ".")
@@ -87,7 +89,7 @@ func TestSyncNormalDivergenceAndDedup(t *testing.T) {
 	}
 	put(t, filepath.Join(f.local, "dotfiles", ".local"), "local")
 	f.push(t, "dotfiles/.remote", "remote")
-	folders := append(f.folders(), Folder{f.local, f.target})
+	folders := append(f.folders(), Folder{Source: f.local, Target: f.target})
 	rs := Sync(context.Background(), folders, false)
 	if len(rs) != 1 || rs[0].Code() != 0 || !rs[0].Pulled || !rs[0].Pushed {
 		t.Fatalf("diverged: %+v", rs)
@@ -229,7 +231,7 @@ func TestInvalidConfigurationPreflight(t *testing.T) {
 	f := setup(t)
 	put(t, filepath.Join(f.local, "dotfiles", ".test"), "changed")
 	head := g(t, f.local, "rev-parse", "HEAD")
-	folders := append(f.folders(), Folder{filepath.Join(f.dir, "missing"), f.target})
+	folders := append(f.folders(), Folder{Source: filepath.Join(f.dir, "missing"), Target: f.target})
 	rs := Sync(context.Background(), folders, false)
 	if resultCode(rs) == 0 || g(t, f.local, "rev-parse", "HEAD") != head {
 		t.Fatal("mutated valid repo despite invalid source")
@@ -240,7 +242,7 @@ func TestLinkPriorityAndFailure(t *testing.T) {
 	a, b, target := filepath.Join(d, "first"), filepath.Join(d, "second"), filepath.Join(d, "target")
 	put(t, filepath.Join(a, ".file"), "a")
 	put(t, filepath.Join(b, ".file"), "b")
-	folders := []Folder{{a, target}, {b, target}}
+	folders := []Folder{{Source: a, Target: target}, {Source: b, Target: target}}
 	opt := LinkOptions{Input: strings.NewReader(""), Output: io.Discard}
 	if e := Link(folders, opt); e != nil {
 		t.Fatal(e)
@@ -276,7 +278,7 @@ func TestConfigAndCommands(t *testing.T) {
 		}
 	}
 	c := DefaultConfig()
-	c.Folders = []Folder{{d, "~"}}
+	c.Folders = []Folder{{Source: d, Target: "~"}}
 	if e := SaveConfig(p, c); e != nil {
 		t.Fatal(e)
 	}

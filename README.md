@@ -50,13 +50,27 @@ target = "~"
 
 [[folders]]
 source = "~/.prefs/dotfiles"
+
+[[folders]]
+source = "~/notes"
+link = false
 ```
 
-The first folder wins when link destinations overlap. `target` defaults to `~`.
+By default, `link` is true and `target` is `~`. The first folder wins when link destinations overlap.
 Paths must be absolute or start with `~`; spaces are supported. On Windows,
 use forward slashes in double-quoted strings or literal TOML strings such as
 `source = 'C:\Users\name\dotfiles'`.
 Unknown options and invalid configuration are rejected before synchronization. Run `dfman config validate` after editing.
+
+To keep a Git checkout in sync without linking its contents into your home directory,
+run `dfman repo add --no-link ~/notes` or set `link = false` on its existing folder.
+Omit the target. Manual and scheduled sync still use the repository's configured
+Git remote. Both normal and reset modes work as usual.
+
+For these folders, `link` and `doctor` skip the contents, `list` shows only the
+source and a “Sync only” label, and `create` refuses to import files. Disabling linking
+leaves any existing symlinks in place. Each source must have a consistent
+`link` setting. You can still link a separate subdirectory of the same checkout.
 
 `notification` affects agents only. `sync_mode` is `normal` or `reset`.
 Intervals are whole minutes from `1m` through `24h`. Rerun the installer after
@@ -67,6 +81,7 @@ Other config changes apply on the next run.
 
 ```text
 dfman repo add <source> [target]
+dfman repo add --no-link <source>
 dfman repo remove <source>
 dfman repo sync [--repo <source>] [--reset]
 dfman sync [--repo <source>] [--reset]
@@ -153,7 +168,7 @@ The native installer configures:
   `graphical-session.target`.
 - Windows: interactive Task Scheduler task `dfman-agent`, under the current user, without elevation.
 
-Agents sync, then link only when all repositories synchronize successfully.
+Agents sync all repositories. When every sync succeeds, they link the folders with linking enabled.
 No-change runs are silent. Pulled/pushed data and new errors produce notifications;
 identical unresolved errors are suppressed after successful delivery. Delivery
 failures appear in status without changing the Git exit result. Manual sync and link

@@ -42,7 +42,11 @@ func Execute(args []string, version string, in io.Reader, out, errOut io.Writer)
 	root.AddCommand(conf)
 	repo := &cobra.Command{Use: "repo"}
 	root.AddCommand(repo)
+	var noLink bool
 	add := &cobra.Command{Use: "add <source> [target]", Args: cobra.RangeArgs(1, 2), RunE: func(cmd *cobra.Command, args []string) error {
+		if noLink && len(args) > 1 {
+			return fmt.Errorf("--no-link does not accept a target")
+		}
 		lock, e := lockConfig(cmd.Context(), configFile)
 		if e != nil {
 			return e
@@ -54,19 +58,29 @@ func Execute(args []string, version string, in io.Reader, out, errOut io.Writer)
 		} else if e != nil {
 			return e
 		}
-		f := Folder{Source: args[0], Target: "~"}
-		if len(args) > 1 {
+		f := Folder{Source: args[0]}
+		switch {
+		case noLink:
+			f.Link = new(false)
+		case len(args) > 1:
 			f.Target = args[1]
+		default:
+			f.Target = "~"
 		}
 		s, e := expand(f.Source)
 		if e != nil {
 			return e
 		}
-		t, e := expand(f.Target)
-		if e != nil {
-			return e
+		paths := []string{s}
+		var target string
+		if f.linksEnabled() {
+			target, e = expand(f.Target)
+			if e != nil {
+				return e
+			}
+			paths = append(paths, target)
 		}
-		for _, p := range []string{s, t} {
+		for _, p := range paths {
 			info, e := os.Stat(p)
 			if e != nil {
 				return e
@@ -77,14 +91,24 @@ func Execute(args []string, version string, in io.Reader, out, errOut io.Writer)
 		}
 		for _, old := range c.Folders {
 			p, _ := expand(old.Source)
+			if !samePath(p, s) {
+				continue
+			}
+			if old.linksEnabled() != f.linksEnabled() {
+				return fmt.Errorf("conflicting link settings for %s, edit its existing configuration", s)
+			}
+			if noLink {
+				return nil
+			}
 			q, _ := expand(old.Target)
-			if samePath(p, s) && samePath(q, t) {
+			if samePath(q, target) {
 				return nil
 			}
 		}
 		c.Folders = append(c.Folders, f)
 		return SaveConfig(configFile, c)
 	}}
+	add.Flags().BoolVar(&noLink, "no-link", false, "Synchronize the repository without creating symlinks")
 	repo.AddCommand(add)
 	repo.AddCommand(&cobra.Command{Use: "remove <source>", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		lock, e := lockConfig(cmd.Context(), configFile)

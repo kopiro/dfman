@@ -39,6 +39,9 @@ func linkEntries(folders []Folder) ([]LinkEntry, error) {
 	var all []LinkEntry
 	seen := map[string]bool{}
 	for _, f := range folders {
+		if !f.linksEnabled() {
+			continue
+		}
 		entries, e := os.ReadDir(f.Source)
 		if e != nil {
 			return nil, e
@@ -143,7 +146,12 @@ func List(folders []Folder, w io.Writer) error {
 		reset = "\x1b[0m"
 	}
 	for _, f := range folders {
-		fmt.Fprintf(w, "%sRepository: %s%s\n  Target: %s\n", heading, f.Source, reset, f.Target)
+		fmt.Fprintf(w, "%sRepository: %s%s\n", heading, f.Source, reset)
+		if !f.linksEnabled() {
+			fmt.Fprintln(w, "  Sync only (link = false)")
+			continue
+		}
+		fmt.Fprintf(w, "  Target: %s\n", f.Target)
 		entries, e := os.ReadDir(f.Source)
 		if e != nil {
 			return e
@@ -169,6 +177,9 @@ func List(folders []Folder, w io.Writer) error {
 func Doctor(folders []Folder, w io.Writer) error {
 	var failures []error
 	for _, f := range folders {
+		if !f.linksEnabled() {
+			continue
+		}
 		e := filepath.WalkDir(f.Source, func(p string, d fs.DirEntry, e error) error {
 			if e != nil {
 				return e
@@ -237,6 +248,9 @@ func copyPath(src, dst string) error {
 	return ce
 }
 func Create(f Folder, path string, in io.Reader, out io.Writer) error {
+	if !f.linksEnabled() {
+		return fmt.Errorf("cannot create dotfiles in a sync-only folder: %s", f.Source)
+	}
 	p, e := expand(path)
 	if e != nil {
 		return e

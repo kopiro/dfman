@@ -13,3 +13,8 @@ target = "~"
 [[folders]]
 source = "~/.prefs/dotfiles"
 target = "~"
+
+# Optional Git checkout to synchronize without creating symlinks.
+# [[folders]]
+# source = "~/notes"
+# link = false

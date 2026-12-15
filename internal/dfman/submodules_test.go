@@ -155,7 +155,7 @@ func TestConfiguredModuleFolderIsLinkedThroughParentSync(t *testing.T) {
 	path := "dotfiles/module"
 	addModule(t, parent, child, path)
 	goodSync(t, parent, false)
-	folders := append(parent.folders(), Folder{filepath.Join(parent.local, path, "dotfiles"), parent.target})
+	folders := append(parent.folders(), Folder{Source: filepath.Join(parent.local, path, "dotfiles"), Target: parent.target})
 	rs := Sync(context.Background(), folders, false)
 	if len(rs) != 1 || rs[0].Repo == "" || rs[0].Code() != 0 {
 		t.Fatal(rs)

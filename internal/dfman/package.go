@@ -34,7 +34,7 @@ func setupPackageAgent(ctx context.Context, config, state string, out io.Writer)
 	}
 	f, err := os.OpenFile(config, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err == nil {
-		_, err = io.WriteString(f, "notification = true\n\n[agent]\nenabled = true\ninterval = \"10m\"\nsync_mode = \"normal\"\n\n# Add folders with dfman repo add <source> [target].\n")
+		_, err = io.WriteString(f, "notification = true\n\n[agent]\nenabled = true\ninterval = \"10m\"\nsync_mode = \"normal\"\n\n# Add folders with dfman repo add <source> [target].\n# To sync without linking, use dfman repo add --no-link <source>.\n")
 		closeErr := f.Close()
 		if err != nil {
 			return err
